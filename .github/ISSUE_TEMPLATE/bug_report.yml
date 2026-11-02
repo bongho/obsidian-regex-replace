@@ -1,0 +1,30 @@
+name: Something went wrong
+description: A replacement did not do what you expected
+labels: [bug]
+body:
+  - type: textarea
+    id: pattern
+    attributes:
+      label: Search, replacement and flags
+      description: Paste them exactly as you typed them, including the flags you had ticked.
+      placeholder: |
+        Search:  (- )([a-z])
+        Replace: $1\u$2
+        Flags:   gm
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened, and what you expected
+      description: A short before/after of the text helps more than a description of it.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Plugin and Obsidian version
+      description: Settings, Community plugins shows the plugin version; Settings, About shows Obsidian's.
+      placeholder: plugin 1.4.0, Obsidian 1.13.0, macOS
+    validations:
+      required: true
