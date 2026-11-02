@@ -5,6 +5,7 @@ import type RegexReplacePlugin from '../main';
 
 const RULESET_DESC = 'Each ruleset is a list of rules applied in sequence. Use regex-pipeline syntax: "SEARCH"->"REPLACE" (optional inline flags, e.g. "SEARCH"gi->"REPLACE"), one rule per block.';
 const RULESET_PLACEHOLDER = '"foo"->"bar"\n"\\s+"->" "';
+const FEEDBACK_URL = 'https://github.com/bongho/obsidian-regex-replace/issues/new';
 
 // Keys for the ruleset controls in the declarative path. Ruleset fields live
 // inside an array, so they need composite keys resolved by
@@ -142,6 +143,15 @@ export class RegexReplaceSettingTab extends PluginSettingTab {
                     setting.addButton(button => button
                         .setButtonText('Import')
                         .onClick(() => { void this.importFromRegexPipeline(); }));
+                }
+            },
+            {
+                name: 'Send feedback',
+                desc: 'A pattern that misbehaved, or a feature you want next. Opens the issue tracker in your browser.',
+                render: (setting: Setting) => {
+                    setting.addButton(button => button
+                        .setButtonText('Open GitHub')
+                        .onClick(() => { window.open(FEEDBACK_URL, '_blank'); }));
                 }
             }
         ];
