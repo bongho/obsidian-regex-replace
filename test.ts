@@ -85,6 +85,13 @@ test('Case insensitive replacement', () => {
 	assertEqual(result, 'hi hi hi');
 });
 
+test('Dot spans newlines only with s', () => {
+	// The modal gained an s checkbox; without it a block pattern stops at the
+	// first line break and silently replaces nothing.
+	assertEqual(RegexEngine.execute('<a>\nx\n</a>', '<a>.*</a>', 'Y', 'gs'), 'Y');
+	assertEqual(RegexEngine.execute('<a>\nx\n</a>', '<a>.*</a>', 'Y', 'g'), '<a>\nx\n</a>');
+});
+
 // --- Regex Pattern Tests ---
 console.log('\n--- Regex Patterns ---');
 

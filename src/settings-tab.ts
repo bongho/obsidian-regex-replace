@@ -5,7 +5,7 @@ import type RegexReplacePlugin from '../main';
 
 const RULESET_DESC = 'Each ruleset is a list of rules applied in sequence. Use regex-pipeline syntax: "SEARCH"->"REPLACE" (optional inline flags, e.g. "SEARCH"gi->"REPLACE"), one rule per block.';
 const RULESET_PLACEHOLDER = '"foo"->"bar"\n"\\s+"->" "';
-const FEEDBACK_URL = 'https://github.com/bongho/obsidian-regex-replace/issues/new';
+const FEEDBACK_URL = 'https://github.com/bongho/obsidian-regex-replace/issues/new/choose';
 
 // Keys for the ruleset controls in the declarative path. Ruleset fields live
 // inside an array, so they need composite keys resolved by
@@ -29,7 +29,7 @@ export class RegexReplaceSettingTab extends PluginSettingTab {
         return [
             {
                 name: 'Default flags',
-                desc: 'Default regex flags (g=global, i=ignore case, m=multiline)',
+                desc: 'Default regex flags (g=global, i=ignore case, m=multiline, s=dot matches newline)',
                 control: { type: 'text', key: 'defaultFlags', placeholder: 'Enter flags' }
             },
             {
@@ -221,7 +221,7 @@ export class RegexReplaceSettingTab extends PluginSettingTab {
             settings.vaultApplyWarnFiles = value;
         } else if (key === 'defaultFlags' && typeof value === 'string') {
             // Silently drop anything that is not a supported flag.
-            settings.defaultFlags = value.replace(/[^gim]/g, '');
+            settings.defaultFlags = value.replace(/[^gims]/g, '');
         } else if (key === 'showPreview' && typeof value === 'boolean') {
             settings.showPreview = value;
         } else if (key === 'historyLimit' && typeof value === 'number') {
