@@ -32,7 +32,7 @@ external services.
 - **Case Operators**: `\u`, `\l`, `\U`, `\L` and `\E` in the replacement, as in sed and VS Code
 - **Real-time Preview**: See matches highlighted before replacing
 - **Match Highlighting**: Visual diff showing before/after changes
-- **Regex Flags**: Toggle global (`g`), case-insensitive (`i`), multiline (`m`) and dot-matches-newline (`s`) flags
+- **Regex Flags**: Toggle global (`g`), case-insensitive (`i`), multiline (`m`), dot-matches-newline (`s`) and unicode (`u`) flags
 - **Selection Mode**: Replace only within selected text
 - **Pattern History**: Save and reuse recent search patterns
 - **Pipeline Rulesets**: Save reusable multi-step rulesets and apply them in sequence, with a step-by-step preview — and import existing [regex-pipeline](https://github.com/No3371/obsidian-regex-pipeline) rulesets
@@ -278,7 +278,7 @@ Access via Settings → Regex Replace:
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| Default Flags | Pre-selected regex flags (`g`, `i`, `m`, `s`) | `g` |
+| Default Flags | Pre-selected regex flags (`g`, `i`, `m`, `s`, `u`) | `g` |
 | Show Preview | Display before/after preview | `true` |
 | History Limit | Max saved patterns | `10` |
 | Pipeline rulesets | Add/edit/delete/import reusable rulesets | — |

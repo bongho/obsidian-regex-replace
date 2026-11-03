@@ -85,6 +85,13 @@ test('Case insensitive replacement', () => {
 	assertEqual(result, 'hi hi hi');
 });
 
+test('Unicode property escapes need u', () => {
+	// The issue #24 reply recommends \p{Ll} for non-Latin lowercase, which is
+	// a literal "p{Ll}" without the u flag. The dialog has to be able to set it.
+	assertEqual(RegexEngine.execute('- Ápple', '(- )(\\p{Ll})', '$1X', 'gu'), '- Ápple');
+	assertEqual(RegexEngine.execute('- ápple', '(- )(\\p{Ll})', '$1X', 'gu'), '- Xpple');
+});
+
 test('Dot spans newlines only with s', () => {
 	// The modal gained an s checkbox; without it a block pattern stops at the
 	// first line break and silently replaces nothing.

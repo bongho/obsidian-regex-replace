@@ -18,6 +18,7 @@ export class ReplaceModal extends Modal {
 	private flagCase: HTMLInputElement;
 	private flagMultiline: HTMLInputElement;
 	private flagDotAll: HTMLInputElement;
+	private flagUnicode: HTMLInputElement;
 	private previewEl: HTMLElement;
 	private matchCountEl: HTMLElement;
 	private selectionOnly = false;
@@ -83,6 +84,7 @@ export class ReplaceModal extends Modal {
 		this.flagCase = this.createFlagCheckbox(flagsWrapper, 'i (ignore case)', defaultFlags.includes('i'));
 		this.flagMultiline = this.createFlagCheckbox(flagsWrapper, 'm (multiline)', defaultFlags.includes('m'));
 		this.flagDotAll = this.createFlagCheckbox(flagsWrapper, 's (dot matches newline)', defaultFlags.includes('s'));
+		this.flagUnicode = this.createFlagCheckbox(flagsWrapper, 'u (unicode)', defaultFlags.includes('u'));
 	}
 
 	private createFlagCheckbox(container: HTMLElement, label: string, checked: boolean): HTMLInputElement {
@@ -148,6 +150,7 @@ export class ReplaceModal extends Modal {
 		this.flagCase.checked = pattern.flags.includes('i');
 		this.flagMultiline.checked = pattern.flags.includes('m');
 		this.flagDotAll.checked = pattern.flags.includes('s');
+		this.flagUnicode.checked = pattern.flags.includes('u');
 		this.updatePreview();
 	}
 
@@ -186,6 +189,7 @@ export class ReplaceModal extends Modal {
 		if (this.flagCase.checked) flags += 'i';
 		if (this.flagMultiline.checked) flags += 'm';
 		if (this.flagDotAll.checked) flags += 's';
+		if (this.flagUnicode.checked) flags += 'u';
 		return flags;
 	}
 

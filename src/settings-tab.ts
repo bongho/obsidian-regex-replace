@@ -29,7 +29,7 @@ export class RegexReplaceSettingTab extends PluginSettingTab {
         return [
             {
                 name: 'Default flags',
-                desc: 'Default regex flags (g=global, i=ignore case, m=multiline, s=dot matches newline)',
+                desc: 'Default regex flags (g=global, i=ignore case, m=multiline, s=dot matches newline, u=unicode)',
                 control: { type: 'text', key: 'defaultFlags', placeholder: 'Enter flags' }
             },
             {
@@ -221,7 +221,7 @@ export class RegexReplaceSettingTab extends PluginSettingTab {
             settings.vaultApplyWarnFiles = value;
         } else if (key === 'defaultFlags' && typeof value === 'string') {
             // Silently drop anything that is not a supported flag.
-            settings.defaultFlags = value.replace(/[^gims]/g, '');
+            settings.defaultFlags = value.replace(/[^gimsu]/g, '');
         } else if (key === 'showPreview' && typeof value === 'boolean') {
             settings.showPreview = value;
         } else if (key === 'historyLimit' && typeof value === 'number') {
