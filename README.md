@@ -308,6 +308,10 @@ npx ts-node --transpile-only test.ts
 
 ## Changelog
 
+### 1.5.0
+- **`s` and `u` flags in the replace dialog.** `s` lets `.` cross a line break, so a pattern can span a block; `u` turns on unicode mode, which is what `\p{Ll}` and friends need. Without them those patterns did not error, they just matched nothing or matched the literal characters
+- A **Send feedback** button at the bottom of the settings tab, and issue forms that ask for the pattern, the flags and the versions
+
 ### 1.4.0
 - **Case operators in the replacement.** `\u`, `\l`, `\U`, `\L` and `\E` work the way they do in sed, vim and VS Code, so a pattern can change the case of what it captured instead of only moving it around ([#24](https://github.com/bongho/obsidian-regex-replace/issues/24))
 - `` $` `` and `$'` now resolve in the preview. The preview dropped them silently, so it could disagree with what applying the replacement actually produced
