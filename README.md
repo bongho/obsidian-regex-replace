@@ -1,13 +1,16 @@
 # Obsidian Regex Replace
 
-Safely clean up Markdown in [Obsidian](https://obsidian.md) with **live previews**, **match highlighting**, and reusable **multi-step pipelines**.
+Change thousands of notes at once in [Obsidian](https://obsidian.md) and **undo the whole run** if it goes wrong. Regex find and replace with a **preview of every match** before anything is written.
 
 [![Obsidian plugin](https://img.shields.io/badge/Install_in-Obsidian-7c3aed?logo=obsidian)](https://obsidian.md/plugins?id=regex-replace)
 ![License](https://img.shields.io/badge/License-0BSD-green)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_me_a-coffee-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/bongho)
 
-Preview every change before it touches your note. Run a one-off replacement or
-save a complete cleanup workflow for PDFs, AI-generated text, and Markdown.
+Nothing is written until you have seen it. Scan the vault, review the matches
+file by file, untick what you did not mean, then revert the entire run with one
+command if the result is wrong. A file you edited since the scan is skipped
+rather than overwritten. Works for a one-off replacement or a saved multi-step
+cleanup for PDFs, AI-generated text, and Markdown.
 
 ![Regex replace dialog showing a pattern, its match count, and a before/after preview with every match highlighted](docs/preview.png)
 
@@ -20,6 +23,8 @@ save a complete cleanup workflow for PDFs, AI-generated text, and Markdown.
 | Match highlighting | — | ✓ |
 | Replace within a selection | — | ✓ |
 | Replace across the whole vault | — | ✓ |
+| Undo an entire vault-wide run | — | ✓ |
+| Skip files you edited since the scan | — | ✓ |
 | Reusable multi-step cleanup pipelines | — | ✓ |
 | Import regex-pipeline rulesets | — | ✓ |
 
