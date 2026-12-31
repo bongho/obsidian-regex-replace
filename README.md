@@ -197,9 +197,10 @@ syntax (one rule per block):
 
 - **Command Palette**: "Apply ruleset (pipeline)" → pick a ruleset → review the
   step-by-step preview (match count per rule) → **Apply pipeline**.
+- **Whole vault**: pick it in [Replace in vault](#running-a-ruleset-across-the-vault).
 - **Hotkey**: each ruleset also gets its own `Ruleset: <name>` command, bindable
   to a hotkey or a Commander / Editing Toolbar button.
-- A rule with an invalid regex is skipped and reported, never aborting the whole run.
+- On a single note, a rule with an invalid regex is skipped and reported, never aborting the whole run.
 
 ### Running a ruleset on the selection only
 
@@ -235,7 +236,8 @@ under **Settings → Regex Replace → Pipeline rulesets**, then preview it with
 ## Replace in Vault
 
 Run **Replace in vault** from the command palette. Enter a pattern, flags, and a
-replacement, optionally limit it to a folder, then **Scan vault**.
+replacement, or pick a saved [ruleset](#running-a-ruleset-across-the-vault),
+optionally limit it to a folder, then **Scan vault**.
 
 The scan reads and matches in batches, so the progress count moves as it goes and
 you can cancel partway. When it finishes you get one row per file with a hit and
@@ -244,6 +246,19 @@ that file's matches. **Apply** asks once more, naming how many files and roughly
 how long the write will take, and only replaces on the second click.
 
 ![Replace in vault dialog after a scan, listing every matching file with its match count and a tickbox](docs/vault-replace.png)
+
+### Running a ruleset across the vault
+
+Pick a saved ruleset in the **Ruleset** field instead of typing a pattern. Its
+rules run in order on each file, every rule on the previous one's output, and the
+scan lists the files whose text would end up different. Click a row to see what
+each rule replaces with what.
+
+- The whole ruleset is one run, so **Undo last vault replace** takes all of its
+  rules back at once.
+- If any rule is invalid or hits the match timeout, nothing is written. This is
+  stricter than running a ruleset on a single note, which skips the bad rule.
+- Rulesets set to **Apply to selection only** are not listed.
 
 ### Undoing
 
@@ -316,6 +331,7 @@ npx ts-node --transpile-only test.ts
 
 ### Unreleased
 
+- Run a saved ruleset across the vault. **Replace in vault** has a **Ruleset** field: every rule runs in order, the scan shows what each one changes, and one undo takes the whole ruleset back ([#25](https://github.com/bongho/obsidian-regex-replace/issues/25))
 - Fix the starter pipeline in this README. Its backslashes were doubled, so the first rule deleted a trailing letter "t" from lines instead of trailing tabs, and its last rule flattened indentation. If you copied it before, replace it with the version above
 
 ### 1.5.0

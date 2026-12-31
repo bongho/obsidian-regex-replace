@@ -1,14 +1,16 @@
 import { App, TFile } from 'obsidian';
 import {
 	ApplyReceipt,
+	PipelineRule,
 	ReceiptEdit,
 	ReceiptEntry,
 	VaultHit,
+	entryEdits,
 	hashText,
 	replayEdits,
-	reverseEdits
+	reverseSteps
 } from './types';
-import { RegexEngine } from './engine';
+import { RuleStep, runRules } from './vault-ruleset';
 import { frontmatterOffset } from './vault-scan';
 
 export interface ApplyOutcome {
@@ -22,9 +24,9 @@ export interface ApplyOutcome {
 
 export interface ApplyRequest {
 	hits: VaultHit[];
-	pattern: string;
-	flags: string;
-	replacement: string;
+	// One rule for a typed pattern, several for a ruleset. Either way each file
+	// is written once and the run leaves one receipt.
+	rules: PipelineRule[];
 	skipFrontmatter: boolean;
 	// Persists the receipt. Called once, before any file is written, so an undo
 	// exists for every write that follows.
@@ -38,18 +40,19 @@ export interface ApplyRequest {
 // edits does not reproduce the text that will actually be written — group
 // references the preview path does not model would land there — and the caller
 // falls back to storing the whole file.
-function buildEdits(
-	before: string,
-	after: string,
-	matches: { index: number; match: string; replacement: string }[],
-	offset: number
-): ReceiptEdit[] | null {
-	const edits = matches.map(m => ({
-		index: m.index + offset,
-		before: m.match,
-		after: m.replacement
-	}));
-	return replayEdits(before, edits) === after ? edits : null;
+export function buildEdits(steps: RuleStep[], offset: number): ReceiptEdit[][] | null {
+	const lists: ReceiptEdit[][] = [];
+	for (const step of steps) {
+		const edits = step.matches.map(m => ({
+			index: m.index,
+			before: m.match,
+			after: m.replacement
+		}));
+		if (replayEdits(step.before, edits) !== step.after) return null;
+		if (edits.length === 0) continue;
+		lists.push(edits.map(edit => ({ ...edit, index: edit.index + offset })));
+	}
+	return lists;
 }
 
 // Replaces in the selected files. Reads every file again first: a file edited
@@ -75,22 +78,25 @@ export async function applyVaultReplace(app: App, req: ApplyRequest): Promise<Ap
 		const before = await app.vault.cachedRead(file);
 		const offset = frontmatterOffset(app, file, req.skipFrontmatter);
 		const body = offset ? before.slice(offset) : before;
-		const preview = RegexEngine.preview(body, req.pattern, req.replacement, req.flags);
-		if ('error' in preview) {
-			failed.push({ path: hit.path, error: preview.error });
+		let steps: RuleStep[];
+		try {
+			steps = runRules(body, req.rules);
+		} catch (e) {
+			failed.push({ path: hit.path, error: e instanceof Error ? e.message : String(e) });
 			continue;
 		}
-		const after = offset ? before.slice(0, offset) + preview.replaced : preview.replaced;
+		const replaced = steps.length > 0 ? steps[steps.length - 1].after : body;
+		const after = offset ? before.slice(0, offset) + replaced : replaced;
 		if (after === before) {
 			skipped.push({ path: hit.path, reason: 'replacement changes nothing' });
 			continue;
 		}
 
-		const built = buildEdits(before, after, preview.matches, offset);
+		const built = buildEdits(steps, offset);
 		const entry: ReceiptEntry = {
 			path: hit.path,
 			afterHash: hashText(after),
-			matchCount: preview.matchCount
+			matchCount: steps.reduce((sum, step) => sum + step.matches.length, 0)
 		};
 		if (built) {
 			entry.edits = built;
@@ -103,9 +109,7 @@ export async function applyVaultReplace(app: App, req: ApplyRequest): Promise<Ap
 
 	await req.saveReceipt({
 		startedAt: Date.now(),
-		pattern: req.pattern,
-		flags: req.flags,
-		replacement: req.replacement,
+		rules: req.rules,
 		files: entries
 	});
 	const snapshotMs = performance.now() - snapshotStart;
@@ -185,7 +189,7 @@ export async function undoVaultReplace(
 					mismatched = true;
 					return data;
 				}
-				return entry.edits ? reverseEdits(data, entry.edits) : (entry.before ?? data);
+				return entry.edits ? reverseSteps(data, entryEdits(entry.edits)) : (entry.before ?? data);
 			});
 			if (mismatched) {
 				skipped.push({ path: entry.path, reason: 'changed since the replace' });

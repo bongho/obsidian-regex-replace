@@ -24,6 +24,15 @@ self.onmessage = function (e) {
 	}
 
 	if (msg.type === 'batch') {
+		if (msg.rule) {
+			try {
+				const flags = msg.rule.flags || 'g';
+				regex = new RegExp(msg.rule.search, flags.indexOf('g') === -1 ? flags + 'g' : flags);
+			} catch (err) {
+				self.postMessage({ type: 'error', message: String(err) });
+				return;
+			}
+		}
 		const results = [];
 		for (const file of msg.files) {
 			regex.lastIndex = 0;

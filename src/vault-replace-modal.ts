@@ -2,7 +2,8 @@ import { App, Modal, Notice, TFile } from 'obsidian';
 import { collectFiles, frontmatterOffset, parseExcludeGlobs } from './vault-scan';
 import { createMatcher, MatchPayload } from './vault-match';
 import { applyVaultReplace } from './vault-apply';
-import { ApplyReceipt, VaultHit, withGlobalFlag } from './types';
+import { findInvalidRule, scanRuleset, vaultRuleSets } from './vault-ruleset';
+import { ApplyReceipt, PipelineRule, RuleSet, VaultHit, withGlobalFlag } from './types';
 import type RegexReplacePlugin from '../main';
 
 // Files read and matched per round trip. Small enough that progress moves and
@@ -25,6 +26,11 @@ export class VaultReplaceModal extends Modal {
 	private resultsEl: HTMLElement;
 	private scanButton: HTMLButtonElement;
 	private applyButton: HTMLButtonElement;
+	private rulesetSelect: HTMLSelectElement | null = null;
+	private ruleset: RuleSet | null = null;
+	// What the last ruleset scan ran with. Apply uses this rather than the live
+	// controls, so it can only write what the scan showed.
+	private scannedRuleset: { rules: PipelineRule[]; skipFrontmatter: boolean } | null = null;
 	private hits: VaultHit[] = [];
 	private running = false;
 	private cancelled = false;
@@ -40,6 +46,7 @@ export class VaultReplaceModal extends Modal {
 		contentEl.addClass('regex-replace-modal');
 		contentEl.createEl('h2', { text: 'Replace in vault' });
 
+		this.createRulesetSelector(contentEl);
 		this.patternInput = this.textField(contentEl, 'Search pattern', '\\[\\[([^\\]]+)\\]\\]');
 		// Flags are a field rather than the global default: a vault pattern is
 		// usually line-anchored, and running one without "m" reports zero
@@ -62,6 +69,53 @@ export class VaultReplaceModal extends Modal {
 		this.statusEl = contentEl.createDiv({ cls: 'regex-replace-match-count' });
 		this.metricsEl = contentEl.createDiv({ cls: 'regex-replace-vault-metrics' });
 		this.resultsEl = contentEl.createDiv({ cls: 'regex-replace-vault-results' });
+	}
+
+	private createRulesetSelector(container: HTMLElement): void {
+		const all = this.plugin.settings.ruleSets;
+		if (all.length === 0) return;
+
+		const usable = vaultRuleSets(this.plugin.settings);
+		const field = container.createDiv({ cls: 'regex-replace-field' });
+		if (usable.length > 0) {
+			field.createEl('label', { text: 'Ruleset' });
+			const select = field.createEl('select', { cls: 'regex-replace-history-select' });
+			select.createEl('option', { text: 'None (type a pattern)', value: '' });
+			usable.forEach((rs, index) => {
+				select.createEl('option', {
+					text: `${rs.name} (${rs.rules.length} rule${rs.rules.length === 1 ? '' : 's'})`,
+					value: String(index)
+				});
+			});
+			select.addEventListener('change', () => {
+				this.ruleset = select.value === '' ? null : usable[Number(select.value)];
+				for (const input of [this.patternInput, this.flagsInput, this.replacementInput]) {
+					input.parentElement?.toggle(this.ruleset === null);
+				}
+				this.clearResults();
+			});
+			this.rulesetSelect = select;
+		}
+		const hidden = all.length - usable.length;
+		if (hidden > 0) {
+			field.createDiv({
+				cls: 'regex-replace-vault-note',
+				text: `${hidden} ruleset(s) not listed: set to run on the selection only.`
+			});
+		}
+	}
+
+	// Results belong to the scan that made them. Leaving them up after the
+	// ruleset changes would let Apply run something they do not show.
+	private clearResults(): void {
+		this.hits = [];
+		this.scannedRuleset = null;
+		this.resetConfirm();
+		this.resultsEl.empty();
+		this.metricsEl.empty();
+		this.metricsEl.removeClass('regex-replace-error');
+		this.statusEl.setText('');
+		this.applyButton.disabled = true;
 	}
 
 	private textField(container: HTMLElement, label: string, placeholder: string): HTMLInputElement {
@@ -88,28 +142,44 @@ export class VaultReplaceModal extends Modal {
 
 	private async scan(): Promise<void> {
 		const pattern = this.patternInput.value;
-		if (!pattern) {
+		const rules = this.ruleset?.rules.map(rule => ({ ...rule })) ?? null;
+		if (!rules && !pattern) {
 			new Notice('Enter a search pattern');
+			return;
+		}
+		if (rules?.length === 0) {
+			new Notice('This ruleset has no rules.');
+			return;
+		}
+
+		this.clearResults();
+		const invalid = rules && findInvalidRule(rules);
+		if (invalid) {
+			this.metricsEl.setText(`${invalid}. Nothing was scanned.`);
+			this.metricsEl.addClass('regex-replace-error');
 			return;
 		}
 
 		this.running = true;
 		this.cancelled = false;
-		this.hits = [];
-		this.resultsEl.empty();
-		this.metricsEl.empty();
-		this.metricsEl.removeClass('regex-replace-error');
-		this.applyButton.disabled = true;
+		if (rules) {
+			this.scannedRuleset = { rules, skipFrontmatter: this.frontmatterCheckbox.checked };
+		}
+		if (this.rulesetSelect) this.rulesetSelect.disabled = true;
 		this.scanButton.setText('Cancel');
 
 		try {
 			await this.streamScan(pattern);
 		} catch (e) {
+			// A ruleset is all or nothing: files scanned before the failure must
+			// not be left ready to apply.
+			if (rules) this.clearResults();
 			this.metricsEl.setText(e instanceof Error ? e.message : String(e));
 			this.metricsEl.addClass('regex-replace-error');
 			this.statusEl.setText('');
 		} finally {
 			this.running = false;
+			if (this.rulesetSelect) this.rulesetSelect.disabled = false;
 			this.scanButton.setText('Scan vault');
 			this.applyButton.disabled = this.selected().length === 0;
 		}
@@ -124,11 +194,15 @@ export class VaultReplaceModal extends Modal {
 		const files = collectFiles(this.app, this.folderInput.value, excludes);
 		const enumerateMs = performance.now() - enumStart;
 
+		const ruleset = this.scannedRuleset;
+		const skipFrontmatter = ruleset?.skipFrontmatter ?? null;
 		// Written back into the field rather than applied silently: the user
 		// should see the flags the run actually used.
-		this.flagsInput.value = withGlobalFlag(this.flagsInput.value);
+		if (!ruleset) this.flagsInput.value = withGlobalFlag(this.flagsInput.value);
 		const matcher = await createMatcher(
-			pattern, this.flagsInput.value, this.plugin.settings.vaultMatchTimeoutMs
+			ruleset ? ruleset.rules[0].search : pattern,
+			ruleset ? ruleset.rules[0].flags : this.flagsInput.value,
+			this.plugin.settings.vaultMatchTimeoutMs
 		);
 		let readMs = 0;
 		let matchMs = 0;
@@ -144,14 +218,18 @@ export class VaultReplaceModal extends Modal {
 				const payloads: MatchPayload[] = [];
 				for (const file of batch) {
 					const text = await this.app.vault.cachedRead(file);
-					const offset = frontmatterOffset(this.app, file, this.frontmatterCheckbox.checked);
+					const offset = frontmatterOffset(
+						this.app, file, skipFrontmatter ?? this.frontmatterCheckbox.checked
+					);
 					chars += text.length;
 					payloads.push({ path: file.path, text: offset ? text.slice(offset) : text, offset });
 				}
 				readMs += performance.now() - readStart;
 
 				const matchStart = performance.now();
-				const results = await matcher.run(payloads);
+				const results = ruleset
+					? (await scanRuleset(matcher, payloads, ruleset.rules)).map(hit => ({ ...hit, matches: [] }))
+					: await matcher.run(payloads);
 				matchMs += performance.now() - matchStart;
 
 				const renderStart = performance.now();
@@ -168,13 +246,16 @@ export class VaultReplaceModal extends Modal {
 		this.report(files.length, chars, enumerateMs, readMs, matchMs, renderMs);
 	}
 
-	private appendHits(results: { path: string; matches: VaultHit['matches'] }[], batch: TFile[]): void {
+	private appendHits(results: Pick<VaultHit, 'path' | 'matches' | 'steps'>[], batch: TFile[]): void {
 		for (const result of results) {
 			const file = batch.find(f => f.path === result.path);
 			const hit: VaultHit = {
 				path: result.path,
-				matchCount: result.matches.length,
+				matchCount: result.steps
+					? result.steps.reduce((sum, step) => sum + step.matches.length, 0)
+					: result.matches.length,
 				matches: result.matches,
+				steps: result.steps,
 				selected: true,
 				mtime: file?.stat.mtime ?? 0
 			};
@@ -203,11 +284,30 @@ export class VaultReplaceModal extends Modal {
 			row.toggleClass('is-expanded', !row.hasClass('is-expanded'));
 			if (rendered) return;
 			rendered = true;
+			if (hit.steps) {
+				this.renderSteps(body, hit.steps);
+				return;
+			}
 			const list = body.createEl('ol', { cls: 'regex-replace-match-list' });
 			for (const match of hit.matches) {
 				list.createEl('li', { cls: 'regex-replace-match-text', text: match.text });
 			}
 		});
+	}
+
+	private renderSteps(body: HTMLElement, steps: NonNullable<VaultHit['steps']>): void {
+		for (const step of steps) {
+			const title = body.createDiv({ text: `Rule ${step.rule + 1}: ` });
+			title.createEl('code', { text: step.search });
+			title.appendText(` — ${step.matches.length} match(es)`);
+			const list = body.createEl('ol', { cls: 'regex-replace-match-list' });
+			for (const match of step.matches) {
+				list.createEl('li', {
+					cls: 'regex-replace-match-text',
+					text: `${JSON.stringify(match.match)} → ${JSON.stringify(match.replacement)}`
+				});
+			}
+		}
 	}
 
 	private selected(): VaultHit[] {
@@ -260,10 +360,12 @@ export class VaultReplaceModal extends Modal {
 		try {
 			const outcome = await applyVaultReplace(this.app, {
 				hits: chosen,
-				pattern: this.patternInput.value,
-				flags: withGlobalFlag(this.flagsInput.value),
-				replacement: this.replacementInput.value,
-				skipFrontmatter: this.frontmatterCheckbox.checked,
+				rules: this.scannedRuleset?.rules ?? [{
+					search: this.patternInput.value,
+					flags: withGlobalFlag(this.flagsInput.value),
+					replace: this.replacementInput.value
+				}],
+				skipFrontmatter: this.scannedRuleset?.skipFrontmatter ?? this.frontmatterCheckbox.checked,
 				saveReceipt: (receipt: ApplyReceipt) => this.plugin.saveVaultReceipt(receipt),
 				onProgress: async (done, total) => {
 					this.statusEl.setText(`Writing ${done} / ${total}…`);
