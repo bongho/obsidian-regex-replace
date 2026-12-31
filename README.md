@@ -280,7 +280,9 @@ file that changed between the scan and the write is skipped and reported.
   killed. A pattern that backtracks catastrophically — `(\w+\s?)+$` and friends —
   cannot be interrupted on the thread running it, so matching happens in a worker
   the main thread can terminate. Raise the timeout for a big vault, not for a
-  slow pattern.
+  slow pattern. On iOS the browser engine drops such a search by itself and
+  reports no match, so there an empty search that takes too long also stops the
+  run, whatever the timeout.
 
 ### On mobile
 
@@ -332,6 +334,7 @@ npx ts-node --transpile-only test.ts
 ### Unreleased
 
 - Run a saved ruleset across the vault. **Replace in vault** has a **Ruleset** field: every rule runs in order, the scan shows what each one changes, and one undo takes the whole ruleset back ([#25](https://github.com/bongho/obsidian-regex-replace/issues/25))
+- Stop a vault scan on iOS when the engine silently gives up on a slow pattern. It used to count as no match
 - Fix the starter pipeline in this README. Its backslashes were doubled, so the first rule deleted a trailing letter "t" from lines instead of trailing tabs, and its last rule flattened indentation. If you copied it before, replace it with the version above
 
 ### 1.5.0

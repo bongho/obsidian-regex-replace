@@ -628,12 +628,14 @@ const starterRules = () => {
 
 // Runs the shipped worker source in this thread, so the scan is tested against
 // the real message protocol rather than a stand-in for it.
-function workerMatcher(): Matcher {
+function workerMatcher(userAgent = 'Chrome/1', now = () => 0): Matcher {
 	type Reply = { type: string; message?: string; results: FileMatches[] };
 	let reply: Reply = { type: 'none', results: [] };
 	const self = {
 		postMessage: (msg: Reply) => { reply = msg; },
-		onmessage: (_event: { data: unknown }): void => {}
+		onmessage: (_event: { data: unknown }): void => {},
+		navigator: { userAgent },
+		performance: { now }
 	};
 	runInNewContext(MATCH_WORKER_SOURCE, { self });
 	return {
@@ -727,6 +729,27 @@ testAsync('A stopped worker fails the scan and names the rule', async () => {
 		await scanRuleset(matcher, [{ path: 'n.md', text: 'a', offset: 0 }], [rule('a', 'b'), rule('slow', '')]);
 	} catch (e) { message = (e as Error).message; }
 	assertEqual(message, 'Rule 2 ("slow"): Matching stopped');
+});
+
+const IOS_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const CHROME_AGENT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+
+testAsync('A slow empty search on WebKit stops the scan instead of counting as no match', async () => {
+	const clock = () => { let t = 0; return () => (t += 500); };
+	const files = [{ path: 'n.md', text: 'q', offset: 0 }];
+	let message = '';
+	try { await scanRuleset(workerMatcher(IOS_AGENT, clock()), files, [rule('a', 'b')]); }
+	catch (e) { message = (e as Error).message; }
+	assertEqual(message, 'Rule 1 ("a"): Matching stopped at "n.md". The pattern is too slow to run across the vault.');
+	assertEqual(await scanRuleset(workerMatcher(CHROME_AGENT, clock()), files, [rule('a', 'b')]), []);
+});
+
+testAsync('One device stall on WebKit is retried and loses no match', async () => {
+	const times = [0, 1, 1, 900];
+	let last = 900;
+	const now = () => times.shift() ?? ++last;
+	const hits = await scanRuleset(workerMatcher(IOS_AGENT, now), [{ path: 'n.md', text: 'a-', offset: 0 }], [rule('a', 'b')]);
+	assertEqual(hits.map(h => h.steps[0].matches.length), [1]);
 });
 
 testAsync('Apply writes once and one undo restores the whole ruleset', async () => {
