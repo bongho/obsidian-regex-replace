@@ -1,7 +1,7 @@
 {
 	"id": "regex-replace",
 	"name": "Regex Replace",
-	"version": "1.5.0",
+	"version": "1.6.0",
 	"minAppVersion": "1.13.0",
 	"description": "Change thousands of notes at once and undo it. Regex find and replace in one note, or search and replace in bulk across your vault: preview matches, pick files, revert the run. Includes reusable multi-step pipelines.",
 	"author": "bongho",

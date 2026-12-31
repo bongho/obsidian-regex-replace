@@ -14,6 +14,8 @@ cleanup for PDFs, AI-generated text, and Markdown.
 
 ![Regex replace dialog showing a pattern, its match count, and a before/after preview with every match highlighted](docs/preview.png)
 
+☕ Regex Replace is free. If it saved you an afternoon of manual edits, you can [buy me a coffee](https://buymeacoffee.com/bongho).
+
 ## Why Regex Replace?
 
 | Capability | Obsidian's built-in replace | Regex Replace |
@@ -331,10 +333,11 @@ npx ts-node --transpile-only test.ts
 
 ## Changelog
 
-### Unreleased
+### 1.6.0
 
 - Run a saved ruleset across the vault. **Replace in vault** has a **Ruleset** field: every rule runs in order, the scan shows what each one changes, and one undo takes the whole ruleset back ([#25](https://github.com/bongho/obsidian-regex-replace/issues/25))
 - Stop a vault scan on iOS when the engine silently gives up on a slow pattern. It used to count as no match
+- A **Support this plugin** button at the bottom of the settings tab
 - Fix the starter pipeline in this README. Its backslashes were doubled, so the first rule deleted a trailing letter "t" from lines instead of trailing tabs, and its last rule flattened indentation. If you copied it before, replace it with the version above
 
 ### 1.5.0
@@ -424,6 +427,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 ## Support
 
 If you find this plugin useful, consider:
+- [Buying me a coffee](https://buymeacoffee.com/bongho)
 - Starring the repository on GitHub
 - Reporting issues or suggesting features
 - Contributing code improvements
