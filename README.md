@@ -222,13 +222,14 @@ Click **Import from regex-pipeline** to read every ruleset file in
 ### Starter pipeline: clean pasted text
 
 This ruleset removes trailing whitespace, reduces large blank gaps, and
-normalizes repeated spaces. Add it under **Settings → Regex Replace → Pipeline
-rulesets**, then preview it with **Apply ruleset (pipeline)**.
+normalizes repeated spaces inside a line, leaving indentation alone. Add it
+under **Settings → Regex Replace → Pipeline rulesets**, then preview it with
+**Apply ruleset (pipeline)**.
 
 ```text
-"[ \\t]+$"gm->""
-"\\n{3,}"g->"\\n\\n"
-" {2,}"g->" "
+"[ \t]+$"gm->""
+"\n{3,}"g->"\n\n"
+"(\S) {2,}"g->"$1 "
 ```
 
 ## Replace in Vault
@@ -312,6 +313,10 @@ npx ts-node --transpile-only test.ts
 ```
 
 ## Changelog
+
+### Unreleased
+
+- Fix the starter pipeline in this README. Its backslashes were doubled, so the first rule deleted a trailing letter "t" from lines instead of trailing tabs, and its last rule flattened indentation. If you copied it before, replace it with the version above
 
 ### 1.5.0
 - **`s` and `u` flags in the replace dialog.** `s` lets `.` cross a line break, so a pattern can span a block; `u` turns on unicode mode, which is what `\p{Ll}` and friends need. Without them those patterns did not error, they just matched nothing or matched the literal characters
