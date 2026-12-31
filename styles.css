@@ -262,6 +262,11 @@
 	padding-left: 20px;
 }
 
+/* Whitespace is often all a rule changes; collapsing it hides the change. */
+.regex-replace-vault-file-body .regex-replace-match-text {
+	white-space: pre-wrap;
+}
+
 .regex-replace-vault-file.is-expanded .regex-replace-vault-file-body {
 	display: block;
 }

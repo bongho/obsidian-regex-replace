@@ -1,4 +1,4 @@
-import { VaultMatchInfo } from './types';
+import { PipelineRule, VaultMatchInfo } from './types';
 import { MATCH_WORKER_SOURCE } from './match-worker';
 
 export interface FileMatches {
@@ -16,7 +16,9 @@ export interface MatchPayload {
 // produced, which is what lets the scan interleave reading and matching instead
 // of reading the whole vault first.
 export interface Matcher {
-	run(files: MatchPayload[]): Promise<FileMatches[]>;
+	// `rule` replaces the pattern the worker was created with. A ruleset scan
+	// passes one per call instead of holding a worker open for every rule.
+	run(files: MatchPayload[], rule?: PipelineRule): Promise<FileMatches[]>;
 	dispose(): void;
 }
 
@@ -85,7 +87,7 @@ export function createMatcher(pattern: string, flags: string, timeoutMs: number)
 		// this pending forever, which reads as a frozen dialog, not a refusal.
 		settle = () => {
 			resolve({
-				run: (files) => new Promise<FileMatches[]>((res, rej) => {
+				run: (files, rule) => new Promise<FileMatches[]>((res, rej) => {
 					if (disposed) {
 						rej(new Error('The matching worker was stopped'));
 						return;
@@ -98,7 +100,7 @@ export function createMatcher(pattern: string, flags: string, timeoutMs: number)
 						`Matching stopped after ${timeoutMs}ms at "${files[0]?.path ?? '?'}". ` +
 						'The pattern is too slow to run across the vault.'
 					);
-					worker.postMessage({ type: 'batch', files });
+					worker.postMessage({ type: 'batch', files, rule });
 				}),
 				dispose
 			});

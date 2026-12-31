@@ -73,8 +73,19 @@ export interface VaultHit {
 	matchCount: number;
 	matches: VaultMatchInfo[];
 	selected: boolean;
+	// Present on a ruleset scan, where a match belongs to the rule that made it
+	// and `matches` stays empty.
+	steps?: VaultStepInfo[];
 	// Taken at scan time so apply can tell whether the file moved under us.
 	mtime: number;
+}
+
+// What one rule of a ruleset did to one file. Rules that matched nothing are
+// left out, hence the explicit index.
+export interface VaultStepInfo {
+	rule: number;
+	search: string;
+	matches: MatchInfo[];
 }
 
 export interface VaultMatchInfo {
@@ -87,12 +98,14 @@ export interface VaultMatchInfo {
 // undo can refuse a file that changed again afterwards.
 export interface ApplyReceipt {
 	startedAt: number;
-	pattern: string;
-	flags: string;
-	replacement: string;
+	rules: PipelineRule[];
 	files: ReceiptEntry[];
 }
 
+// `edits` is one list per rule, positioned in the text that rule received, so
+// undo unwinds them last rule first. A receipt saved by 1.5.0 or earlier holds a
+// single flat list — see entryEdits().
+//
 // Normally `edits` carries the reversal and scales with match count. `before`
 // is the fallback for the rare file whose per-match replacements cannot be
 // replayed back into the text the run actually wrote — storing the whole file
@@ -102,7 +115,7 @@ export interface ReceiptEntry {
 	path: string;
 	afterHash: number;
 	matchCount: number;
-	edits?: ReceiptEdit[];
+	edits?: ReceiptEdit[][] | ReceiptEdit[];
 	before?: string;
 }
 
@@ -132,6 +145,16 @@ export function replayEdits(before: string, edits: ReceiptEdit[]): string {
 		cursor = edit.index + edit.before.length;
 	}
 	return out + before.slice(cursor);
+}
+
+// The edit lists of an entry, whichever version of the plugin wrote it.
+export function entryEdits(edits: ReceiptEdit[][] | ReceiptEdit[]): ReceiptEdit[][] {
+	return Array.isArray(edits[0]) ? (edits as ReceiptEdit[][]) : [edits as ReceiptEdit[]];
+}
+
+// Unwinds a whole run on one file, last rule first.
+export function reverseSteps(after: string, steps: ReceiptEdit[][]): string {
+	return steps.reduceRight((text, edits) => reverseEdits(text, edits), after);
 }
 
 // Reverses edits against the text the run produced. Walks backwards so each

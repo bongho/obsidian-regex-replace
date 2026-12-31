@@ -8,6 +8,7 @@
 
 import { RegexEngine, parsePipelineRuleset, computePreviewWindow } from './src/engine';
 import {
+	ApplyReceipt,
 	PipelineRule,
 	ReceiptEdit,
 	hashText,
@@ -15,9 +16,17 @@ import {
 	replayEdits,
 	resolveTargetText,
 	reverseEdits,
+	reverseSteps,
 	withGlobalFlag
 } from './src/types';
 import { isExcluded } from './src/vault-scan';
+import { applyVaultReplace, buildEdits, undoVaultReplace } from './src/vault-apply';
+import { findInvalidRule, runRules, scanRuleset, vaultRuleSets } from './src/vault-ruleset';
+import { MATCH_WORKER_SOURCE } from './src/match-worker';
+import type { FileMatches, Matcher } from './src/vault-match';
+import type { App } from 'obsidian';
+import { readFileSync } from 'fs';
+import { runInNewContext } from 'vm';
 
 // ============================================================================
 // Test Framework
@@ -36,6 +45,12 @@ function test(name: string, fn: () => void) {
 		console.log(`   Error: ${e}`);
 		failed++;
 	}
+}
+
+const pendingTests: { name: string; fn: () => Promise<void> }[] = [];
+
+function testAsync(name: string, fn: () => Promise<void>) {
+	pendingTests.push({ name, fn });
 }
 
 function assertEqual(actual: any, expected: any, message?: string) {
@@ -601,14 +616,195 @@ test('Flags already carrying g are untouched', () => {
 	assertEqual(withGlobalFlag('gi'), 'gi');
 });
 
+// --- Vault Rulesets ---
+console.log('\n--- Vault Rulesets ---');
+
+const rule = (search: string, replace: string, flags = 'g'): PipelineRule => ({ search, replace, flags });
+
+const starterRules = () => {
+	const block = readFileSync('README.md', 'utf8').match(/### Starter pipeline[\s\S]*?```text\n([\s\S]*?)```/);
+	return parsePipelineRuleset(block?.[1] ?? '');
+};
+
+// Runs the shipped worker source in this thread, so the scan is tested against
+// the real message protocol rather than a stand-in for it.
+function workerMatcher(userAgent = 'Chrome/1', now = () => 0): Matcher {
+	type Reply = { type: string; message?: string; results: FileMatches[] };
+	let reply: Reply = { type: 'none', results: [] };
+	const self = {
+		postMessage: (msg: Reply) => { reply = msg; },
+		onmessage: (_event: { data: unknown }): void => {},
+		navigator: { userAgent },
+		performance: { now }
+	};
+	runInNewContext(MATCH_WORKER_SOURCE, { self });
+	return {
+		run: async (files, r) => {
+			self.onmessage({ data: { type: 'batch', files, rule: r } });
+			if (reply.type === 'error') throw new Error(reply.message);
+			return reply.results;
+		},
+		dispose: () => {}
+	};
+}
+
+function fakeVault(contents: Record<string, string>, frontmatterEnd = 0) {
+	const writes: string[] = [];
+	const app = {
+		vault: {
+			getFileByPath: (path: string) => path in contents ? { path, stat: { mtime: 1 } } : null,
+			cachedRead: async (file: { path: string }) => contents[file.path],
+			process: async (file: { path: string }, fn: (data: string) => string) => {
+				contents[file.path] = fn(contents[file.path]);
+				writes.push(file.path);
+			}
+		},
+		metadataCache: {
+			getFileCache: () => ({ frontmatterPosition: { end: { offset: frontmatterEnd } } })
+		}
+	} as unknown as App;
+	return { app, contents, writes };
+}
+
+const hitFor = (path: string) => ({ path, matchCount: 1, matches: [], selected: true, mtime: 1 });
+
+test('README starter pipeline cleans text without eating letters', () => {
+	const steps = runRules('the cat  sat\t \n\n\n\n- a\n    - nested  item\nlast', starterRules());
+	assertEqual(steps.length, 3);
+	assertEqual(steps[2].after, 'the cat sat\n\n- a\n    - nested item\nlast');
+});
+
+test('A ruleset run gives a file what the single-note pipeline gives it', () => {
+	const rules = [rule('a', 'b', 'i'), rule('b+', '<$&>', 'g'), rule('^', '> ', 'gm')];
+	const text = 'Aab\nabba';
+	const steps = runRules(text, rules);
+	assertEqual(steps[2].after, RegexEngine.executePipeline(text, rules).result);
+	assertEqual(steps[0].matches.length, 1);
+});
+
+test('A bad rule stops a vault ruleset and is named', () => {
+	assertEqual(findInvalidRule([rule('a', 'b'), rule('(', '')]), 'Rule 2 ("("): Invalid regular expression');
+	assertEqual(findInvalidRule([rule('a', 'b')]), null);
+	let message = '';
+	try { runRules('a', [rule('a', 'b'), rule('(', '')]); } catch (e) { message = (e as Error).message; }
+	assertEqual(message, 'Rule 2 ("("): Invalid regular expression');
+});
+
+test('Selection-only rulesets are kept out of vault runs', () => {
+	const set = (name: string, selectionOnly?: boolean) => ({ name, source: '', rules: [], selectionOnly });
+	const ruleSets = [set('on', true), set('off', false), set('unset')];
+	assertEqual(vaultRuleSets({ ruleSets, defaultSelectionOnly: false }).map(r => r.name), ['off', 'unset']);
+	assertEqual(vaultRuleSets({ ruleSets, defaultSelectionOnly: true }).map(r => r.name), ['off']);
+});
+
+test('Edits of several rules unwind to the original', () => {
+	const before = 'one two one';
+	const steps = runRules(before, [rule('one', 'three'), rule('three', '3'), rule('3 two', '')]);
+	const lists = buildEdits(steps, 0);
+	assertEqual(lists?.length, 3);
+	assertEqual(reverseSteps(steps[2].after, lists ?? []), before);
+});
+
+testAsync('Scan feeds each rule the previous output and drops net-zero files', async () => {
+	const hits = await scanRuleset(workerMatcher(), [
+		{ path: 'chain.md', text: 'a', offset: 0 },
+		{ path: 'same.md', text: 'x', offset: 0 },
+		{ path: 'none.md', text: 'q', offset: 0 }
+	], [rule('a', 'b'), rule('b', 'c'), rule('x', 'y'), rule('y', 'x')]);
+	assertEqual(hits.map(h => h.path), ['chain.md']);
+	assertEqual(hits[0].steps.map(s => [s.rule, s.matches[0].match, s.matches[0].replacement]), [[0, 'a', 'b'], [1, 'b', 'c']]);
+});
+
+testAsync('A stopped worker fails the scan and names the rule', async () => {
+	const inner = workerMatcher();
+	const matcher: Matcher = {
+		run: async (files, r) => {
+			if (r?.search === 'slow') throw new Error('Matching stopped');
+			return inner.run(files, r);
+		},
+		dispose: () => {}
+	};
+	let message = '';
+	try {
+		await scanRuleset(matcher, [{ path: 'n.md', text: 'a', offset: 0 }], [rule('a', 'b'), rule('slow', '')]);
+	} catch (e) { message = (e as Error).message; }
+	assertEqual(message, 'Rule 2 ("slow"): Matching stopped');
+});
+
+const IOS_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const CHROME_AGENT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+
+testAsync('A slow empty search on WebKit stops the scan instead of counting as no match', async () => {
+	const clock = () => { let t = 0; return () => (t += 500); };
+	const files = [{ path: 'n.md', text: 'q', offset: 0 }];
+	let message = '';
+	try { await scanRuleset(workerMatcher(IOS_AGENT, clock()), files, [rule('a', 'b')]); }
+	catch (e) { message = (e as Error).message; }
+	assertEqual(message, 'Rule 1 ("a"): Matching stopped at "n.md". The pattern is too slow to run across the vault.');
+	assertEqual(await scanRuleset(workerMatcher(CHROME_AGENT, clock()), files, [rule('a', 'b')]), []);
+});
+
+testAsync('One device stall on WebKit is retried and loses no match', async () => {
+	const times = [0, 1, 1, 900];
+	let last = 900;
+	const now = () => times.shift() ?? ++last;
+	const hits = await scanRuleset(workerMatcher(IOS_AGENT, now), [{ path: 'n.md', text: 'a-', offset: 0 }], [rule('a', 'b')]);
+	assertEqual(hits.map(h => h.steps[0].matches.length), [1]);
+});
+
+testAsync('Apply writes once and one undo restores the whole ruleset', async () => {
+	const head = '---\nt: cat\n---\n';
+	const original = `${head}cat cat dog`;
+	const { app, contents, writes } = fakeVault({ 'n.md': original }, head.length);
+	let receipt: ApplyReceipt = { startedAt: 0, rules: [], files: [] };
+	const outcome = await applyVaultReplace(app, {
+		hits: [hitFor('n.md')],
+		rules: [rule('cat', 'bird'), rule('bird dog', 'fish'), rule('i', 'I', 'm')],
+		skipFrontmatter: true,
+		saveReceipt: async (r) => { receipt = JSON.parse(JSON.stringify(r)) as ApplyReceipt; }
+	});
+	assertEqual(outcome.changed, 1);
+	assertEqual(contents['n.md'], `${head}bIrd fish`);
+	assertEqual(writes, ['n.md']);
+	assertEqual(receipt.files[0].before, undefined, 'should store edits, not the file');
+	assertEqual((await undoVaultReplace(app, receipt)).restored, 1);
+	assertEqual(contents['n.md'], original);
+});
+
+testAsync('A receipt written by 1.5.0 can still be undone', async () => {
+	const { app, contents } = fakeVault({ 'n.md': 'bXc' });
+	const receipt = {
+		startedAt: 0, rules: [], pattern: 'a', flags: 'g', replacement: 'X',
+		files: [{ path: 'n.md', afterHash: hashText('bXc'), matchCount: 1, edits: [{ index: 1, before: 'aa', after: 'X' }] }]
+	};
+	assertEqual((await undoVaultReplace(app, receipt)).restored, 1);
+	assertEqual(contents['n.md'], 'baac');
+});
+
 // ============================================================================
 // Summary
 // ============================================================================
 
-console.log('\n========================================');
-console.log(`Results: ${passed} passed, ${failed} failed`);
-console.log('========================================\n');
+async function finish() {
+	for (const { name, fn } of pendingTests) {
+		try {
+			await fn();
+			console.log(`✅ ${name}`);
+			passed++;
+		} catch (e) {
+			console.log(`❌ ${name}`);
+			console.log(`   Error: ${e}`);
+			failed++;
+		}
+	}
 
-if (failed > 0) {
-	process.exit(1);
+	console.log('\n========================================');
+	console.log(`Results: ${passed} passed, ${failed} failed`);
+	console.log('========================================\n');
+
+	if (failed > 0) {
+		process.exit(1);
+	}
 }
+
+void finish();
